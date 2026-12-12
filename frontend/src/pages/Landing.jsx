@@ -43,7 +43,7 @@ export default function Landing() {
             <h1><span className="landing-hero-accent">Create better content.</span><br /><span>Publish without the chaos.</span></h1>
             <p>Plan, create, review and publish social media content from one intelligent workspace. Let AI handle the repetitive work while you stay in control.</p>
             <div className="hero-actions"><Link className="button primary" to="/login">Start creating <ArrowRight size={16} /></Link><a className="button secondary" href="#workflow">Explore the platform</a></div>
-            <div className="hero-proof"><span><Check />No complicated setup</span><span><Check />AI-powered workflows</span><span><Check />Human-controlled publishing</span></div>
+            
           </div>
         </section>
 

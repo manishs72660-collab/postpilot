@@ -1,8 +1,9 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
-import {Aperture,Share2,Plus,Sparkles,ChevronLeft,ChevronRight} from 'lucide-react';
+import {Aperture,Share2,Plus,Sparkles,ChevronLeft,ChevronRight,Clock,CalendarDays} from 'lucide-react';
 import api,{errMsg} from '../api.js';
 import {StatusBadge,Alert,fmt} from '../components/ui.jsx';
+import {calendarDateKey,getMonthCalendarDates,getPostCalendarDate} from '../calendarUtils.js';
 
 function PostsPage(){
  const [searchParams]=useSearchParams();
@@ -20,10 +21,78 @@ function PostsPage(){
 }
 
 function CalendarPage(){
- const [posts,setPosts]=useState([]);const [err,setErr]=useState('');
- useEffect(()=>{api.get('/posts',{params:{limit:50}}).then(r=>setPosts(r.data.posts)).catch(e=>setErr(errMsg(e)))},[]);
- const monthPosts=posts.filter(p=>p.status==='scheduled'||p.scheduledAt);
- return <div><div className="page-head"><div><h1>Content calendar</h1><p>Scheduled and draft content at a glance.</p></div></div><Alert>{err}</Alert><div className="calendar-page"><div className="calendar-page-toolbar"><strong>December 2026</strong><div><button><ChevronLeft size={13}/></button><button>Today</button><button><ChevronRight size={13}/></button></div></div><div className="calendar-page-grid">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><b key={d}>{d}</b>)}</div><div className="calendar-page-grid">{Array.from({length:35},(_,i)=>{const day=i+1;const sample=monthPosts[(i)%Math.max(monthPosts.length,1)];return <div className="day" key={i}><span>{day<=31?day:''}</span>{sample&&day<=31&&<div className="calendar-post">{sample.topic}<small>{sample.status} · {sample.platforms.join(', ')}</small></div>}</div>})}</div></div></div>
+ const [posts,setPosts]=useState([]);const [err,setErr]=useState('');const [loading,setLoading]=useState(true);
+ const [visibleMonth,setVisibleMonth]=useState(()=>{const today=new Date();return new Date(today.getFullYear(),today.getMonth(),1)});
+ useEffect(()=>{
+  let active=true;
+  setLoading(true);setErr('');
+  api.get('/posts',{params:{limit:50}})
+   .then(r=>{if(active)setPosts(r.data.posts||[])})
+   .catch(e=>{if(active)setErr(errMsg(e))})
+   .finally(()=>{if(active)setLoading(false)});
+  return ()=>{active=false};
+ },[]);
+ const dates=useMemo(()=>getMonthCalendarDates(visibleMonth.getFullYear(),visibleMonth.getMonth()),[visibleMonth]);
+ const postsByDate=useMemo(()=>posts.reduce((group,post)=>{
+  const date=getPostCalendarDate(post);
+  if(!date)return group;
+  const key=calendarDateKey(date);
+  (group[key]||(group[key]=[])).push(post);
+  return group;
+ },{}),[posts]);
+ const monthLabel=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric'}).format(visibleMonth);
+ const shiftMonth=(amount)=>setVisibleMonth(current=>new Date(current.getFullYear(),current.getMonth()+amount,1));
+ const today=()=>{const now=new Date();setVisibleMonth(new Date(now.getFullYear(),now.getMonth(),1))};
+ const scheduledTime=(post)=>{
+  if(!post.scheduledAt)return null;
+  const date=new Date(post.scheduledAt);
+  return Number.isNaN(date.getTime())?null:new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(date);
+ };
+ const renderPost=(post)=>{
+  const platforms=Array.isArray(post.platforms)?post.platforms:[];
+  const time=scheduledTime(post);
+  return <Link className={`calendar-post status-${post.status||'draft'}`} key={post._id} to={`/posts/${post._id}`} aria-label={`Open ${post.topic||'post'}, ${post.status||'draft'}`}>
+   <span className="calendar-post-title">{post.topic||'Untitled post'}</span>
+   <span className="calendar-post-meta"><StatusBadge status={post.status||'draft'}/>{time&&<span className="calendar-post-time"><Clock size={12}/>{time}</span>}</span>
+   {platforms.length>0&&<span className="calendar-post-platforms" aria-label={`Platforms: ${platforms.join(', ')}`}>{platforms.map(platform=>platform==='instagram'?<Aperture key={platform} size={14} aria-label="Instagram"/>:platform==='facebook'?<Share2 key={platform} size={14} aria-label="Facebook"/>:null)}</span>}
+  </Link>;
+ };
+ const visiblePosts=dates.filter(Boolean).flatMap(date=>postsByDate[calendarDateKey(date)]||[]);
+ const agendaDates=dates.filter(date=>date&&(postsByDate[calendarDateKey(date)]||[]).length);
+ return <div className="calendar-content">
+  <div className="page-head"><div><h1>Content calendar</h1><p>Scheduled and draft content at a glance.</p></div></div>
+  <Alert>{err}</Alert>
+  <section className="calendar-page" aria-label={`${monthLabel} content calendar`}>
+   <div className="calendar-page-toolbar">
+    <div className="calendar-month-heading"><CalendarDays size={18}/><strong>{monthLabel}</strong></div>
+    <div className="calendar-navigation">
+     <button type="button" className="calendar-today" onClick={today}>Today</button>
+     <button type="button" aria-label="Previous month" onClick={()=>shiftMonth(-1)}><ChevronLeft size={17}/></button>
+     <button type="button" aria-label="Next month" onClick={()=>shiftMonth(1)}><ChevronRight size={17}/></button>
+    </div>
+   </div>
+   {loading?<div className="calendar-state" role="status">Loading calendar posts...</div>:err?<div className="calendar-state">Calendar posts could not be loaded.</div>:posts.length===0?<div className="calendar-state"><strong>No posts yet</strong><span>Create a post to see it on your calendar.</span><Link className="app-button primary" to="/create"><Plus size={14}/>Create post</Link></div>:<>
+    <div className="calendar-weekdays" aria-hidden="true">{['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map(day=><b key={day}>{day}</b>)}</div>
+    <div className="calendar-page-grid">
+     {dates.map((date,index)=>{
+      const key=date?calendarDateKey(date):`empty-${index}`;
+      const dayPosts=date?(postsByDate[calendarDateKey(date)]||[]):[];
+      return <div className={`calendar-day${date?'':' is-empty'}`} key={key}>
+       {date&&<><span className={`calendar-day-number${calendarDateKey(date)===calendarDateKey(new Date())?' is-today':''}`}>{date.getDate()}</span>
+        <div className="calendar-day-posts">{dayPosts.map(renderPost)}</div></>}
+      </div>;
+     })}
+    </div>
+    <div className="calendar-agenda">
+     {agendaDates.length?agendaDates.map(date=><section className="agenda-day" key={calendarDateKey(date)}>
+      <div className="agenda-date"><b>{new Intl.DateTimeFormat(undefined,{weekday:'short'}).format(date)}</b><span>{new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(date)}</span></div>
+      <div className="agenda-posts">{(postsByDate[calendarDateKey(date)]||[]).map(renderPost)}</div>
+     </section>):<div className="calendar-state"><strong>No posts this month</strong><span>Posts scheduled or updated in this month will appear here.</span></div>}
+    </div>
+   </>}
+   {!loading&&!err&&posts.length>0&&visiblePosts.length===0&&<div className="calendar-empty-month">No posts are dated in {monthLabel}.</div>}
+  </section>
+ </div>
 }
 
 function AIStudio(){
