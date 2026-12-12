@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL || ''}/api` });
+const apiUrl = (import.meta.env.VITE_API_URL || 'https://postpilot-wq05.onrender.com').replace(/\/+$/, '');
+const api = axios.create({ baseURL: `${apiUrl}/api` });
 
 api.interceptors.request.use((c) => {
   const t = localStorage.getItem('token');
